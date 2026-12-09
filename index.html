@@ -102,7 +102,7 @@
 
   <button class="btn primary" id="save" style="width:100%;margin-top:16px" disabled>存進相簿</button>
   <div id="fallback" class="card">
-    <p class="note" style="margin:0">手機沒有跳出存檔選項的話，長按下面這張圖，選「加入照片」或「下載圖片」。</p>
+    <p class="note" style="margin:0">圖已經下載，到相簿的「下載」或「Download」資料夾就找得到。找不到的話，長按下面這張圖存起來。</p>
     <img id="fallbackImg" alt="做好的圖">
   </div>
 
@@ -346,7 +346,11 @@
     const url = URL.createObjectURL(blob);
     $('fallbackImg').src = url;
 
-    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    // iPhone、iPad：分享選單裡有「儲存影像」，可以直接存進照片
+    // 安卓：分享選單沒有存相簿的選項，改成直接下載（會出現在相簿的「下載」資料夾）
+    const isApple = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    if (isApple && navigator.canShare && navigator.canShare({ files: [file] })) {
       try { await navigator.share({ files: [file] }); return; }
       catch (err) { if (err && err.name === 'AbortError') return; }
     }
