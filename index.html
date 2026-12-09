@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f4f1ea">
+<title>電子紙做圖</title>
+<style>
+  :root {
+    --bg: #f4f1ea; --card: #ffffff; --ink: #1d1d1b; --sub: #6f6b63;
+    --line: #e2ddd2; --accent: #c8202a; --accent-ink: #ffffff; --yellow: #e8c414;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink);
+    font-family: system-ui, -apple-system, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+    -webkit-text-size-adjust: 100%; }
+  main { max-width: 440px; margin: 0 auto; padding: 18px 16px calc(28px + env(safe-area-inset-bottom)); }
+  h1 { font-size: 20px; margin: 4px 0 2px; letter-spacing: .04em; }
+  .lead { color: var(--sub); font-size: 13px; margin: 0 0 16px; }
+
+  .stage-wrap { background: #2a2a28; border-radius: 18px; padding: 18px; box-shadow: 0 6px 18px rgba(0,0,0,.12); }
+  .stage { position: relative; width: 100%; aspect-ratio: 1; background: #ebebe4; border-radius: 4px; overflow: hidden;
+    touch-action: none; cursor: grab; }
+  .stage:active { cursor: grabbing; }
+  .stage canvas { width: 100%; height: 100%; display: block; image-rendering: pixelated; image-rendering: crisp-edges; }
+  .empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 8px; color: #6f6b63; font-size: 15px; cursor: pointer; }
+  .empty .plus { width: 48px; height: 48px; border-radius: 50%; border: 2px solid currentColor; display: flex;
+    align-items: center; justify-content: center; font-size: 28px; line-height: 1; }
+  .hint { color: #bdb8ad; font-size: 12px; text-align: center; margin: 10px 0 0; }
+
+  .seg { display: flex; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 3px; gap: 3px; }
+  .seg button { flex: 1; border: 0; background: transparent; padding: 8px 4px; border-radius: 7px; font: inherit; font-size: 14px; color: var(--sub); }
+  .seg button.on { background: var(--ink); color: #fff; }
+
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin-top: 14px; }
+  .card h2 { font-size: 14px; margin: 0 0 10px; color: var(--sub); font-weight: 600; letter-spacing: .05em; }
+  .row { display: flex; align-items: center; gap: 10px; margin: 10px 0; }
+  .row label { width: 52px; font-size: 14px; flex: none; }
+  .row input[type=range] { flex: 1; accent-color: var(--ink); }
+  .row output { width: 36px; text-align: right; font-variant-numeric: tabular-nums; font-size: 13px; color: var(--sub); }
+  .tools { display: flex; gap: 8px; margin-top: 12px; }
+  .btn { border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 10px; padding: 10px 12px;
+    font: inherit; font-size: 14px; flex: 1; }
+  .btn:active { transform: translateY(1px); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-size: 16px; font-weight: 600; padding: 14px; }
+  .btn:disabled { opacity: .4; }
+  .swatches { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--sub); margin-top: 12px; }
+  .swatches i { width: 14px; height: 14px; border-radius: 3px; display: inline-block; border: 1px solid rgba(0,0,0,.15); }
+
+  .steps { margin: 0; padding-left: 20px; font-size: 14px; line-height: 1.7; }
+  .steps li::marker { color: var(--sub); }
+  .note { font-size: 12px; color: var(--sub); line-height: 1.6; margin: 10px 0 0; }
+
+  #fallback { display: none; text-align: center; }
+  #fallback img { width: 200px; height: 200px; image-rendering: pixelated; border: 1px solid var(--line); margin-top: 6px; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>電子紙做圖</h1>
+  <p class="lead">做一張 200 × 200 的四色圖，存進相簿後用換圖 App 傳到鑰匙圈。</p>
+
+  <div class="stage-wrap">
+    <div class="stage" id="stage">
+      <canvas id="view" width="200" height="200"></canvas>
+      <div class="empty" id="empty"><div class="plus">＋</div>選一張照片</div>
+    </div>
+    <p class="hint" id="hint">選好照片後，用手指拖曳移動、兩指縮放</p>
+  </div>
+
+  <div class="seg" style="margin-top:14px">
+    <button id="modeEpaper" class="on">鑰匙圈上的樣子</button>
+    <button id="modeOriginal">原本的照片</button>
+  </div>
+
+  <div class="card">
+    <h2>裁切</h2>
+    <div class="row"><label for="zoom">放大</label><input id="zoom" type="range" min="100" max="400" value="100"><output id="zoomOut">1.0×</output></div>
+    <div class="tools">
+      <button class="btn" id="pick">換照片</button>
+      <button class="btn" id="rotate">轉 90°</button>
+      <button class="btn" id="center">置中</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>顏色</h2>
+    <div class="row"><label for="bri">亮度</label><input id="bri" type="range" min="-60" max="60" value="0"><output>0</output></div>
+    <div class="row"><label for="con">對比</label><input id="con" type="range" min="-50" max="60" value="10"><output>10</output></div>
+    <div class="row"><label for="sat">鮮豔</label><input id="sat" type="range" min="-100" max="100" value="20"><output>20</output></div>
+    <div class="seg" id="ditherSeg" style="margin-top:12px">
+      <button data-v="floyd" class="on">細點</button>
+      <button data-v="atkinson">顆粒</button>
+      <button data-v="none">色塊</button>
+    </div>
+    <div class="tools"><button class="btn" id="reset">顏色回到預設</button></div>
+    <div class="swatches" id="swatches">螢幕只有：</div>
+  </div>
+
+  <button class="btn primary" id="save" style="width:100%;margin-top:16px" disabled>存進相簿</button>
+  <div id="fallback" class="card">
+    <p class="note" style="margin:0">手機沒有跳出存檔選項的話，長按下面這張圖，選「加入照片」或「下載圖片」。</p>
+    <img id="fallbackImg" alt="做好的圖">
+  </div>
+
+  <div class="card">
+    <h2>接下來</h2>
+    <ol class="steps">
+      <li>打開換圖 App，選剛剛存的圖</li>
+      <li>手機背面貼住鑰匙圈背面，距離 1 公分內</li>
+      <li>不要移動，大約 20 秒換好</li>
+    </ol>
+    <p class="note">預覽用的是螢幕實際的色感，存下來的檔案是純黑、純白、純紅、純黃，換圖 App 比較好辨認。</p>
+  </div>
+
+  <input type="file" id="file" accept="image/*" class="hidden">
+</main>
+
+<script src="epaper-color.js"></script>
+<script>
+(function () {
+  'use strict';
+  const SIZE = 200;                       // 螢幕解析度
+  const PALETTE = EpaperColor.PALETTES.bwry4;
+  const DEFAULTS = { bri: 0, con: 10, sat: 20, dither: 'floyd' };
+
+  const $ = id => document.getElementById(id);
+  const view = $('view'), vctx = view.getContext('2d');
+  const work = document.createElement('canvas'); work.width = work.height = SIZE;
+  const wctx = work.getContext('2d', { willReadFrequently: true });
+
+  const st = { img: null, rot: 0, zoom: 1, ox: 0, oy: 0, mode: 'epaper', dither: DEFAULTS.dither };
+
+  // 色票說明
+  PALETTE.forEach(c => {
+    const i = document.createElement('i');
+    i.style.background = 'rgb(' + c.match.join(',') + ')';
+    i.title = c.name;
+    $('swatches').appendChild(i);
+  });
+
+  // ---------- 載入照片 ----------
+  $('file').addEventListener('change', e => {
+    const f = e.target.files && e.target.files[0];
+    if (!f) return;
+    const url = URL.createObjectURL(f);
+    const img = new Image();
+    img.onload = () => {
+      // 先縮到長邊 1200，拖曳時比較順
+      const k = Math.min(1, 1200 / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+      const cx = c.getContext('2d'); cx.imageSmoothingQuality = 'high';
+      cx.drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      st.img = c; st.rot = 0; st.zoom = 1; st.ox = 0; st.oy = 0;
+      $('zoom').value = 100;
+      $('empty').classList.add('hidden');
+      $('save').disabled = false;
+      $('fallback').style.display = 'none';
+      schedule();
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); alert('這張照片打不開，請換一張試試。'); };
+    img.src = url;
+    e.target.value = '';
+  });
+  const openPicker = () => $('file').click();
+  $('empty').addEventListener('click', openPicker);
+  $('pick').addEventListener('click', openPicker);
+
+  // ---------- 裁切計算 ----------
+  function dims() {
+    const w = st.img.width, h = st.img.height;
+    return st.rot % 2 ? { w: h, h: w } : { w, h };
+  }
+  function scale() { const d = dims(); return SIZE / Math.min(d.w, d.h) * st.zoom; }
+  function clampOffset() {
+    const d = dims(), s = scale();
+    const mx = Math.max(0, (d.w * s - SIZE) / 2), my = Math.max(0, (d.h * s - SIZE) / 2);
+    st.ox = Math.max(-mx, Math.min(mx, st.ox));
+    st.oy = Math.max(-my, Math.min(my, st.oy));
+  }
+  function drawCrop(ctx) {
+    const s = scale();
+    ctx.save();
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, SIZE, SIZE);
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+    ctx.translate(SIZE / 2 + st.ox, SIZE / 2 + st.oy);
+    ctx.rotate(st.rot * Math.PI / 2);
+    ctx.drawImage(st.img, -st.img.width * s / 2, -st.img.height * s / 2, st.img.width * s, st.img.height * s);
+    ctx.restore();
+  }
+  function settings(preview) {
+    return {
+      palette: PALETTE,
+      brightness: +$('bri').value, contrast: +$('con').value, saturation: +$('sat').value,
+      dither: st.dither, preview
+    };
+  }
+
+  // ---------- 畫面更新 ----------
+  let pending = false;
+  function schedule() { if (!pending) { pending = true; requestAnimationFrame(render); } }
+  function render() {
+    pending = false;
+    if (!st.img) return;
+    clampOffset();
+    drawCrop(wctx);
+    if (st.mode === 'original') {
+      vctx.drawImage(work, 0, 0);
+    } else {
+      const src = wctx.getImageData(0, 0, SIZE, SIZE);
+      vctx.putImageData(EpaperColor.convert(src, settings(true)), 0, 0);
+    }
+  }
+
+  // ---------- 拖曳、縮放 ----------
+  const stage = $('stage');
+  const pts = new Map();
+  let pinch = null;
+  const toCanvas = px => px * SIZE / stage.clientWidth;
+  stage.addEventListener('pointerdown', e => {
+    if (!st.img) return;
+    stage.setPointerCapture(e.pointerId);
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.size === 2) {
+      const [a, b] = [...pts.values()];
+      pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), z: st.zoom };
+    }
+  });
+  stage.addEventListener('pointermove', e => {
+    const p = pts.get(e.pointerId);
+    if (!p) return;
+    if (pts.size === 1) {
+      st.ox += toCanvas(e.clientX - p.x);
+      st.oy += toCanvas(e.clientY - p.y);
+    }
+    p.x = e.clientX; p.y = e.clientY;
+    if (pts.size === 2 && pinch) {
+      const [a, b] = [...pts.values()];
+      setZoom(pinch.z * Math.hypot(a.x - b.x, a.y - b.y) / pinch.d);
+    }
+    schedule();
+  });
+  const up = e => { pts.delete(e.pointerId); if (pts.size < 2) pinch = null; };
+  stage.addEventListener('pointerup', up);
+  stage.addEventListener('pointercancel', up);
+  stage.addEventListener('wheel', e => {
+    if (!st.img) return;
+    e.preventDefault();
+    setZoom(st.zoom * (e.deltaY < 0 ? 1.08 : 1 / 1.08));
+  }, { passive: false });
+
+  function setZoom(z) {
+    const old = st.zoom;
+    st.zoom = Math.max(1, Math.min(4, z));
+    // 以畫面中心為準縮放
+    st.ox *= st.zoom / old; st.oy *= st.zoom / old;
+    $('zoom').value = Math.round(st.zoom * 100);
+    $('zoomOut').textContent = st.zoom.toFixed(1) + '×';
+    schedule();
+  }
+  $('zoom').addEventListener('input', e => setZoom(e.target.value / 100));
+  $('rotate').addEventListener('click', () => { if (!st.img) return; st.rot = (st.rot + 1) % 4; st.ox = st.oy = 0; schedule(); });
+  $('center').addEventListener('click', () => { st.ox = st.oy = 0; schedule(); });
+
+  // ---------- 顏色設定 ----------
+  ['bri', 'con', 'sat'].forEach(id => {
+    const el = $(id);
+    el.addEventListener('input', () => { el.nextElementSibling.textContent = el.value; schedule(); });
+  });
+  $('ditherSeg').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    st.dither = b.dataset.v;
+    [...$('ditherSeg').children].forEach(x => x.classList.toggle('on', x === b));
+    schedule();
+  });
+  $('reset').addEventListener('click', () => {
+    [['bri', DEFAULTS.bri], ['con', DEFAULTS.con], ['sat', DEFAULTS.sat]].forEach(([id, v]) => {
+      $(id).value = v; $(id).nextElementSibling.textContent = v;
+    });
+    st.dither = DEFAULTS.dither;
+    [...$('ditherSeg').children].forEach(x => x.classList.toggle('on', x.dataset.v === st.dither));
+    schedule();
+  });
+  function setMode(m) {
+    st.mode = m;
+    $('modeEpaper').classList.toggle('on', m === 'epaper');
+    $('modeOriginal').classList.toggle('on', m === 'original');
+    schedule();
+  }
+  $('modeEpaper').addEventListener('click', () => setMode('epaper'));
+  $('modeOriginal').addEventListener('click', () => setMode('original'));
+
+  // ---------- 存檔 ----------
+  $('save').addEventListener('click', async () => {
+    if (!st.img) return;
+    clampOffset();
+    drawCrop(wctx);
+    const out = EpaperColor.convert(wctx.getImageData(0, 0, SIZE, SIZE), settings(false));
+    const c = document.createElement('canvas'); c.width = c.height = SIZE;
+    c.getContext('2d').putImageData(out, 0, 0);
+    const blob = await new Promise(r => c.toBlob(r, 'image/png'));
+    const d = new Date(), p = n => String(n).padStart(2, '0');
+    const name = 'epaper-' + d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds()) + '.png';
+    const file = new File([blob], name, { type: 'image/png' });
+    const url = URL.createObjectURL(blob);
+    $('fallbackImg').src = url;
+
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file] }); return; }
+      catch (err) { if (err && err.name === 'AbortError') return; }
+    }
+    const a = document.createElement('a');
+    a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    $('fallback').style.display = 'block';
+  });
+})();
+</script>
+</body>
+</html>
