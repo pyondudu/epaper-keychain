@@ -28,6 +28,12 @@
   .empty .plus { width: 48px; height: 48px; border-radius: 50%; border: 2px solid currentColor; display: flex;
     align-items: center; justify-content: center; font-size: 28px; line-height: 1; }
   .hint { color: #bdb8ad; font-size: 12px; text-align: center; margin: 10px 0 0; }
+  .stage-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; }
+  .stage-bar .hint { margin: 0; text-align: left; }
+  .chip { flex: none; border: 1px solid #55544f; background: transparent; color: #d8d4ca; border-radius: 999px;
+    padding: 5px 12px; font: inherit; font-size: 12px; }
+  .chip.on { background: #e8c414; border-color: #e8c414; color: #1d1d1b; }
+  .stage.actual { margin: 0 auto; }
 
   .seg { display: flex; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 3px; gap: 3px; }
   .seg button { flex: 1; border: 0; background: transparent; padding: 8px 4px; border-radius: 7px; font: inherit; font-size: 14px; color: var(--sub); }
@@ -67,7 +73,10 @@
       <canvas id="view" width="200" height="200"></canvas>
       <div class="empty" id="empty"><div class="plus">＋</div>選一張照片</div>
     </div>
-    <p class="hint" id="hint">選好照片後，用手指拖曳移動、兩指縮放</p>
+    <div class="stage-bar">
+      <p class="hint" id="hint">選好照片後，用手指拖曳移動、兩指縮放</p>
+      <button class="chip" id="actualSize">實際大小</button>
+    </div>
   </div>
 
   <div class="seg" style="margin-top:14px">
@@ -310,6 +319,22 @@
   }
   $('modeEpaper').addEventListener('click', () => setMode('epaper'));
   $('modeOriginal').addEventListener('click', () => setMode('original'));
+
+  // ---------- 實際大小 ----------
+  // 螢幕可視範圍：1.54 吋對角線的正方形，邊長約 27.7 公釐
+  const ACTUAL_MM = 1.54 * 25.4 / Math.SQRT2;
+  // 網頁的 1 單位在手機上大約是 1/160 吋，電腦上大約是 1/96 吋（每支手機略有差異）
+  function unitsPerInch() {
+    return matchMedia('(pointer: coarse)').matches ? 160 : 96;
+  }
+  const HINT_NORMAL = $('hint').textContent;
+  $('actualSize').addEventListener('click', () => {
+    const on = !$('actualSize').classList.contains('on');
+    $('actualSize').classList.toggle('on', on);
+    stage.classList.toggle('actual', on);
+    stage.style.width = on ? Math.round(ACTUAL_MM / 25.4 * unitsPerInch()) + 'px' : '';
+    $('hint').textContent = on ? '約 2.8 公分見方，大小依手機略有差異' : HINT_NORMAL;
+  });
 
   // ---------- 存檔 ----------
   $('save').addEventListener('click', async () => {
