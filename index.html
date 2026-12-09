@@ -87,15 +87,15 @@
 
   <div class="card">
     <h2>顏色</h2>
-    <div class="row"><label for="bri">亮度</label><input id="bri" type="range" min="-60" max="60" value="0"><output>0</output></div>
+    <div class="row"><label for="bri">亮度</label><input id="bri" type="range" min="-100" max="100" value="0"><output>0</output></div>
     <div class="row"><label for="con">對比</label><input id="con" type="range" min="-50" max="60" value="10"><output>10</output></div>
-    <div class="row"><label for="sat">鮮豔</label><input id="sat" type="range" min="-100" max="100" value="20"><output>20</output></div>
+    <div class="row"><label for="sat">鮮豔</label><input id="sat" type="range" min="-100" max="100" value="10"><output>10</output></div>
     <div class="seg" id="ditherSeg" style="margin-top:12px">
       <button data-v="floyd" class="on">細點</button>
       <button data-v="atkinson">顆粒</button>
       <button data-v="none">色塊</button>
     </div>
-    <div class="tools"><button class="btn" id="reset">顏色回到預設</button></div>
+    <div class="tools"><button class="btn" id="auto">自動調整</button><button class="btn" id="reset">回到預設</button></div>
     <div class="swatches" id="swatches">螢幕只有：</div>
   </div>
 
@@ -124,7 +124,7 @@
   'use strict';
   const SIZE = 200;                       // 螢幕解析度
   const PALETTE = EpaperColor.PALETTES.bwry4;
-  const DEFAULTS = { bri: 0, con: 10, sat: 20, dither: 'floyd' };
+  const DEFAULTS = { bri: 0, con: 10, sat: 10, dither: 'floyd' };
 
   const $ = id => document.getElementById(id);
   const view = $('view'), vctx = view.getContext('2d');
@@ -160,7 +160,7 @@
       $('empty').classList.add('hidden');
       $('save').disabled = false;
       $('fallback').style.display = 'none';
-      schedule();
+      autoAdjust();
     };
     img.onerror = () => { URL.revokeObjectURL(url); alert('這張照片打不開，請換一張試試。'); };
     img.src = url;
@@ -277,6 +277,23 @@
     [...$('ditherSeg').children].forEach(x => x.classList.toggle('on', x === b));
     schedule();
   });
+  function setSlider(id, v) {
+    const el = $(id);
+    v = Math.max(+el.min, Math.min(+el.max, v));
+    el.value = v; el.nextElementSibling.textContent = v;
+  }
+  // 依照片明暗自動設亮度、對比
+  function autoAdjust() {
+    if (!st.img) return;
+    clampOffset();
+    drawCrop(wctx);
+    const a = EpaperColor.autoLevels(wctx.getImageData(0, 0, SIZE, SIZE));
+    setSlider('bri', a.brightness);
+    setSlider('con', a.contrast);
+    setSlider('sat', DEFAULTS.sat);
+    schedule();
+  }
+  $('auto').addEventListener('click', autoAdjust);
   $('reset').addEventListener('click', () => {
     [['bri', DEFAULTS.bri], ['con', DEFAULTS.con], ['sat', DEFAULTS.sat]].forEach(([id, v]) => {
       $(id).value = v; $(id).nextElementSibling.textContent = v;

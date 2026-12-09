@@ -11,6 +11,7 @@
  *     contrast: 0,       // -100 ~ 100
  *     saturation: 0,     // -100 ~ 100
  *     dither: 'floyd',   // 'floyd' 細點 | 'atkinson' 顆粒感 | 'none' 不打點
+ *     spread: 0.85,      // 誤差往旁邊傳多少（0～1）。小一點雜點較少、畫面較乾淨
  *     preview: false     // true：用接近螢幕實際色感的顏色顯示；false：輸出純色給換圖 App
  *   });
  *
@@ -56,18 +57,36 @@
     return d;
   }
 
-  // 依人眼感受加權的色差
-  function distance(r1, g1, b1, r2, g2, b2) {
-    const rm = (r1 + r2) / 2;
-    const dr = r1 - r2, dg = g1 - g2, db = b1 - b2;
-    return (2 + rm / 256) * dr * dr + 4 * dg * dg + (2 + (255 - rm) / 256) * db * db;
+  // 顏色換算成接近人眼感受的座標（明暗、紅綠、黃藍），比較顏色時用
+  const LIN = new Float32Array(256);
+  for (let i = 0; i < 256; i++) {
+    const c = i / 255;
+    LIN[i] = c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  }
+  function lin(v) { return LIN[v < 0 ? 0 : v > 255 ? 255 : Math.round(v)]; }
+  function f(t) { return t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116; }
+  function toLab(r, g, b) {
+    const R = lin(r), G = lin(g), B = lin(b);
+    const x = f((0.4124 * R + 0.3576 * G + 0.1805 * B) / 0.95047);
+    const y = f(0.2126 * R + 0.7152 * G + 0.0722 * B);
+    const z = f((0.0193 * R + 0.1192 * G + 0.9505 * B) / 1.08883);
+    return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
+  }
+
+  const labCache = new WeakMap();
+  function paletteLab(palette) {
+    let v = labCache.get(palette);
+    if (!v) { v = palette.map(c => toLab(c.match[0], c.match[1], c.match[2])); labCache.set(palette, v); }
+    return v;
   }
 
   function nearest(r, g, b, palette) {
+    const L = paletteLab(palette);
+    const p = toLab(r, g, b);
     let best = 0, bestD = Infinity;
-    for (let k = 0; k < palette.length; k++) {
-      const m = palette[k].match;
-      const dd = distance(r, g, b, m[0], m[1], m[2]);
+    for (let k = 0; k < L.length; k++) {
+      const dl = p[0] - L[k][0], da = p[1] - L[k][1], db = p[2] - L[k][2];
+      const dd = dl * dl + da * da + db * db;
       if (dd < bestD) { bestD = dd; best = k; }
     }
     return best;
@@ -88,9 +107,13 @@
     const buf = adjust(imageData.data, opts.brightness || 0, opts.contrast || 0, opts.saturation || 0);
     const kernel = KERNELS[opts.dither] || (opts.dither === 'none' ? null : KERNELS.floyd);
     const indices = new Uint8Array(w * h);
+    const spread = opts.spread == null ? 0.85 : opts.spread;
 
     for (let y = 0; y < h; y++) {
-      for (let x = 0; x < w; x++) {
+      // 單數行由右往左掃，避免雜點都朝同一個方向拖
+      const rtl = y % 2 === 1;
+      for (let i = 0; i < w; i++) {
+        const x = rtl ? w - 1 - i : i;
         const p = (y * w + x) * 3;
         // 先限制在 0～255，否則誤差會一路累加，整片顏色跑掉
         const r = clamp(buf[p]), g = clamp(buf[p + 1]), b = clamp(buf[p + 2]);
@@ -98,9 +121,9 @@
         indices[y * w + x] = k;
         if (!kernel) continue;
         const m = palette[k].match;
-        const er = r - m[0], eg = g - m[1], eb = b - m[2];
+        const er = (r - m[0]) * spread, eg = (g - m[1]) * spread, eb = (b - m[2]) * spread;
         for (let n = 0; n < kernel.length; n++) {
-          const nx = x + kernel[n][0], ny = y + kernel[n][1];
+          const nx = x + (rtl ? -kernel[n][0] : kernel[n][0]), ny = y + kernel[n][1];
           if (nx < 0 || nx >= w || ny >= h) continue;
           const q = (ny * w + nx) * 3, f = kernel[n][2];
           buf[q] += er * f; buf[q + 1] += eg * f; buf[q + 2] += eb * f;
@@ -118,5 +141,23 @@
     return out;
   }
 
-  global.EpaperColor = { PALETTES, convert, nearest };
+  /**
+   * 依照片明暗自動算出亮度、對比，回傳 { brightness, contrast }。
+   * 最暗的 2% 對到接近黑、最亮的 2% 對到接近白。
+   */
+  function autoLevels(imageData) {
+    const d = imageData.data, hist = new Uint32Array(256);
+    let n = 0;
+    for (let i = 0; i < d.length; i += 4) {
+      hist[Math.round(0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2])]++; n++;
+    }
+    const pick = q => { let acc = 0; for (let v = 0; v < 256; v++) { acc += hist[v]; if (acc >= n * q) return v; } return 255; };
+    const lo = pick(0.02), hi = Math.max(pick(0.98), lo + 1);
+    const cf = Math.min(4, Math.max(0.25, 225 / (hi - lo)));
+    const contrast = Math.round((Math.sqrt(cf) - 1) * 100);
+    const brightness = Math.round(-((lo + hi) / 2 - 128) * cf / 1.28);
+    return { brightness, contrast };
+  }
+
+  global.EpaperColor = { PALETTES, convert, nearest, autoLevels };
 })(typeof window !== 'undefined' ? window : globalThis);
