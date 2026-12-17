@@ -92,7 +92,8 @@
     <div class="row"><label for="con">對比</label><input id="con" type="range" min="-50" max="60" value="10"><output>10</output></div>
     <div class="row"><label for="sat">鮮豔</label><input id="sat" type="range" min="-100" max="100" value="10"><output>10</output></div>
     <div class="seg" id="ditherSeg" style="margin-top:12px">
-      <button data-v="floyd" class="on">細點</button>
+      <button data-v="jarvis" class="on">柔和</button>
+      <button data-v="floyd">細點</button>
       <button data-v="atkinson">顆粒</button>
       <button data-v="none">色塊</button>
     </div>
@@ -113,7 +114,7 @@
       <li>手機背面貼住鑰匙圈背面，距離 1 公分內</li>
       <li>不要移動，大約 20 秒換好</li>
     </ol>
-    <p class="note">預覽用的是螢幕實際的色感，存下來的檔案是純黑、純白、純紅、純黃，換圖 App 比較好辨認。</p>
+    <p class="note">預覽用的是實物螢幕量到的顏色（白偏灰、紅偏暗），存下來的檔案是純黑、純白、純紅、純黃，換圖 App 才認得。</p>
   </div>
 
   <input type="file" id="file" accept="image/*" class="hidden">
@@ -125,7 +126,7 @@
   'use strict';
   const SIZE = 200;                       // 螢幕解析度
   const PALETTE = EpaperColor.PALETTES.bwry4;
-  const DEFAULTS = { bri: 0, con: 10, sat: 10, dither: 'floyd' };
+  const DEFAULTS = { bri: 0, con: 10, sat: 10, dither: 'jarvis' };
 
   const $ = id => document.getElementById(id);
   const view = $('view'), vctx = view.getContext('2d');
